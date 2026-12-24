@@ -1,9 +1,9 @@
 /* Treino ABC: service worker para funcionar sem internet. Não envia nem guarda dados do usuário. */
-var CACHE = 'treino-abc-1.0.0';
-var ARQUIVOS = ['./', './index.html', './styles.css', './v3d.js', './app.js', './manifest.webmanifest',
-  './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+var VERSAO = '1.1.0', CACHE = 'treino-abc-' + VERSAO;
+var ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png']
+  .concat(['styles.css', 'app.js', 'corpo.js', 'v3d.js', 'ex3d.js'].map(function (f) { return './' + f + '?v=' + VERSAO; }));
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {

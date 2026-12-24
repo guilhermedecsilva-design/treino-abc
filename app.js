@@ -343,63 +343,74 @@
     if (t < tm[2]) return [2, 1]; t -= tm[2]; return [3, 1 - ease(t / tm[3])];
   }
   function rot(tm) { var s = function (x) { return String(Math.round(x * 2) / 2).replace('.', ','); }; return ['pausa alongado', 'força · ' + s(tm[1]) + ' s', 'segura', 'volta · ' + Math.round(tm[3]) + ' s']; }
-  var cenas = [];
-  document.querySelectorAll('canvas.v3').forEach(function (cv) {
-    var d = AD[cv.getAttribute('data-ex')]; if (!d) return;
-    var fig = cv.closest('.fig'), v = new V3D(cv, d);
-    var c = { cv: cv, v: v, d: d, t: d.tm ? d.tm[0] + d.tm[1] + d.tm[2] : 0, play: !!d.tm && !RM, vis: false, sujo: true, ph: -1,
-      fase: fig.querySelector('.fase'), btn: fig.querySelector('.pp'), rot: d.tm ? rot(d.tm) : null };
-    function marcarBtn() { if (!c.btn) return; c.btn.classList.toggle('paused', !c.play); c.btn.setAttribute('aria-label', c.play ? 'Pausar animação' : 'Iniciar animação'); }
-    function alternar() { if (!d.tm) return; c.play = !c.play; marcarBtn(); }
-    if (c.btn) c.btn.addEventListener('click', alternar);
-    marcarBtn();
-    fig.querySelectorAll('.vw').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var k = b.getAttribute('data-v');
-        if (k === 'lado') v.setCam(0, 6); else if (k === 'frente') v.setCam(-90, 6); else v.setCam(d.cam[0], d.cam[1]);
+  var cenas = [], escala = 2, lentos = 0;
+  function iniciar3D() {
+    var fases = [].slice.call(document.querySelectorAll('.fase'));
+    if (typeof V3D === 'undefined' || typeof EX3D === 'undefined' || typeof CORPO === 'undefined') { fases.forEach(function (f) { f.textContent = 'animação indisponível; recarregue a página'; }); return; }
+    V3D.aoCarregar = function () { cenas.forEach(function (c) { c.sujo = true; }); };
+    document.querySelectorAll('canvas.v3').forEach(function (cv) {
+      var nome = cv.getAttribute('data-ex'), d = AD[nome], cam = EX3D[nome] && EX3D[nome].cam; if (!d || !cam) return;
+      var fig = cv.closest('.fig'), v = new V3D(cv, nome);
+      var c = { cv: cv, v: v, d: d, t: d.tm ? d.tm[0] + d.tm[1] + d.tm[2] : 0, play: !!d.tm && !RM, vis: false, sujo: true, ph: -1, feito: 0,
+        fase: fig.querySelector('.fase'), btn: fig.querySelector('.pp'), rot: d.tm ? rot(d.tm) : null };
+      function marcarBtn() { if (!c.btn) return; c.btn.classList.toggle('paused', !c.play); c.btn.setAttribute('aria-label', c.play ? 'Pausar animação' : 'Iniciar animação'); }
+      function alternar() { if (!d.tm) return; c.play = !c.play; marcarBtn(); }
+      if (c.btn) { c.btn.addEventListener('click', alternar); if (!d.tm) c.btn.hidden = true; }
+      marcarBtn();
+      fig.querySelectorAll('.vw').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var k = b.getAttribute('data-v');
+          if (k === 'lado') v.setCam(0, 6); else if (k === 'frente') v.setCam(-90, 8); else if (k === 'costas') v.setCam(90, 8); else v.setCam(cam[0], cam[1]);
+          c.sujo = true;
+        });
+      });
+      var arr = null;
+      cv.addEventListener('pointerdown', function (e) { arr = { x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch, mov: false, tipo: e.pointerType }; try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
+      cv.addEventListener('pointermove', function (e) {
+        if (!arr) return;
+        var dx = e.clientX - arr.x, dy = e.clientY - arr.y;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) arr.mov = true;
+        v.yaw = arr.yaw + dx * 0.012;
+        if (arr.tipo === 'mouse') v.pitch = Math.max(-0.1, Math.min(1.25, arr.pitch + dy * 0.008));
         c.sujo = true;
       });
+      cv.addEventListener('pointerup', function () { if (arr && !arr.mov) alternar(); arr = null; });
+      cv.addEventListener('pointercancel', function () { arr = null; });
+      if (d.tm) c.fase.textContent = '';
+      cenas.push(c);
     });
-    var arr = null;
-    cv.addEventListener('pointerdown', function (e) { arr = { x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch, mov: false, tipo: e.pointerType }; try { cv.setPointerCapture(e.pointerId); } catch (x) {} });
-    cv.addEventListener('pointermove', function (e) {
-      if (!arr) return;
-      var dx = e.clientX - arr.x, dy = e.clientY - arr.y;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) arr.mov = true;
-      v.yaw = arr.yaw + dx * 0.012;
-      if (arr.tipo === 'mouse') v.pitch = Math.max(-0.1, Math.min(1.25, arr.pitch + dy * 0.008));
-      c.sujo = true;
-    });
-    cv.addEventListener('pointerup', function () { if (arr && !arr.mov) alternar(); arr = null; });
-    cv.addEventListener('pointercancel', function () { arr = null; });
-    cenas.push(c);
-  });
+    var ro = new ResizeObserver(function () { cenas.forEach(medir); });
+    cenas.forEach(function (c) { ro.observe(c.cv); });
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) { es.forEach(function (en) { cenas.forEach(function (c) { if (c.cv === en.target) { c.vis = en.isIntersecting; if (c.vis) { medir(c); c.sujo = true; } } }); }); });
+      cenas.forEach(function (c) { io.observe(c.cv); });
+    } else cenas.forEach(function (c) { c.vis = true; });
+    requestAnimationFrame(quadro);
+  }
   function medir(c) {
     var w = c.cv.clientWidth; if (!w) return;
-    var dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(w * 0.75 * dpr);
-    if (c.cv.width !== W || c.cv.height !== H) { c.cv.width = W; c.cv.height = H; c.sujo = true; }
+    var W = Math.round(w * Math.min(escala, window.devicePixelRatio || 1));
+    if (c.cv.width !== W || c.cv.height !== W) { c.cv.width = W; c.cv.height = W; c.sujo = true; }
   }
-  var ro = new ResizeObserver(function () { cenas.forEach(medir); });
-  cenas.forEach(function (c) { ro.observe(c.cv); });
-  if ('IntersectionObserver' in window) {
-    var io = new IntersectionObserver(function (es) { es.forEach(function (en) { cenas.forEach(function (c) { if (c.cv === en.target) { c.vis = en.isIntersecting; if (c.vis) { medir(c); c.sujo = true; } } }); }); });
-    cenas.forEach(function (c) { io.observe(c.cv); });
-  } else cenas.forEach(function (c) { c.vis = true; });
+  /* desenha só o que está na tela, a no máximo 30 quadros por segundo para poupar bateria */
   var ult = null;
   function quadro(ts) {
-    var dt = ult === null ? 0 : Math.min(0.1, (ts - ult) / 1000); ult = ts;
+    var real = ult === null ? 0 : ts - ult, dt = Math.min(0.1, real / 1000); ult = ts;
+    /* aparelho lento: reduz a resolução em vez de travar */
+    if (real > 70 && real < 1000) { if (++lentos > 25 && escala > 1) { escala = escala > 1.5 ? 1.4 : 1; lentos = 0; cenas.forEach(medir); } } else if (lentos > 0) lentos -= 0.5;
     for (var i = 0; i < cenas.length; i++) {
       var c = cenas[i];
       if (!c.vis) continue;
-      if (c.play) { c.t += dt; c.sujo = true; }
-      if (!c.sujo) continue;
+      if (c.play) c.t += dt;
+      if (!c.sujo && (!c.play || ts - c.feito < 30)) continue;
       var f = c.d.tm ? fase(c.t, c.d.tm) : [0, 1];
-      c.v.set(f[1]); c.v.draw(); c.sujo = false;
+      try { c.v.set(f[1]); c.v.draw(); } catch (e) { c.vis = false; c.fase.textContent = 'animação indisponível neste aparelho'; continue; }
+      c.sujo = false; c.feito = ts;
       if (c.rot && f[0] !== c.ph) { c.ph = f[0]; c.fase.textContent = c.rot[f[0]]; }
     }
     requestAnimationFrame(quadro);
   }
-  requestAnimationFrame(quadro);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar3D); else iniciar3D();
 
   /* ---------- instalação e funcionamento offline ---------- */
   var adiado = null, bi = document.getElementById('instalar');
